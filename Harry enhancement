@@ -1,0 +1,204 @@
+-- =================================================================
+-- HARRY ENHANCEMENT (V32.0 - DESYNC DODGE & GOD SIMULATION)
+-- =================================================================
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+local success, Rayfield = pcall(function()
+    return loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
+end)
+
+if not success or not Rayfield then
+    Rayfield = loadstring(game:HttpGet('https://raw.githubusercontent.com/shlexware/Rayfield/main/source'))()
+end
+
+local Window = Rayfield:CreateWindow({
+   Name = "Harry Enhancement V32.0 (Desync)",
+   LoadingTitle = "Initializing Desync Anti-Hitbox...",
+   ConfigurationSaving = { Enabled = false },
+   KeySystem = false
+})
+
+-- =================================================================
+-- SERVICES & CORE VARIABLES
+-- =================================================================
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local TeleportService = game:GetService("TeleportService")
+local UserInputService = game:GetService("UserInputService")
+local Camera = Workspace.CurrentCamera
+
+local Config = {
+    Ragebot = {
+        Enabled = true,
+        TPEnabled = true,
+        AutoShoot = true,
+        AutoEquip = true,
+        ShootDelay = 0.05,
+        SilentAim = false,
+        Prediction = true,
+        Spinbot = false,
+        BodyFold = true,
+        FoldAngle = -120,
+        DesyncGod = true,       -- 유사 무적 (Anti-Hitbox Desync)
+        KillAll = false,
+        AutoRespawn = true,
+        TPMode = "Above",
+        MaxDistance = 5000,
+        SpawnDelay = 0.2,
+        IsReady = false
+    },
+    Visuals = {
+        ESP = true,
+        ESPColor = Color3.fromRGB(255, 0, 50),
+        TextTags = true,
+        HitboxExpand = false,
+        HitboxSize = 10,
+        FieldOfView = 70,
+        Crosshair = {
+            Enabled = true,
+            Rainbow = false,
+            Color = Color3.fromRGB(0, 255, 0),
+            Length = 8,
+            Thickness = 2,
+            Gap = 4,
+            Spin = true,
+            SpinSpeed = 300,
+            Pulse = true,
+            PulseSpeed = 6,
+            PulseRange = 25,
+            TextSize = 14,
+            TextOffsetY = 25
+        }
+    },
+    Movement = {
+        WalkSpeed = 16,
+        JumpPower = 50,
+        Noclip = false,
+        Fly = false,
+        FlySpeed = 50
+    }
+}
+
+local Connections = {}
+local lastRandomChange = 0
+local lastShootTick = 0
+local currentTarget = nil
+local currentRandomOffset = Vector3.new(0, 4.5, 0)
+local orbitAngle = 0
+
+-- =================================================================
+-- FLOATING TP BUTTON
+-- =================================================================
+if PlayerGui:FindFirstChild("TPBtnGui") then
+    PlayerGui.TPBtnGui:Destroy()
+end
+
+local TPBtnGui = Instance.new("ScreenGui")
+TPBtnGui.Name = "TPBtnGui"
+TPBtnGui.ResetOnSpawn = false
+TPBtnGui.DisplayOrder = 99999
+TPBtnGui.Parent = PlayerGui
+
+local TPButton = Instance.new("TextButton")
+TPButton.Name = "TPToggleButton"
+TPButton.Size = UDim2.new(0, 110, 0, 45)
+TPButton.Position = UDim2.new(0.85, 0, 0.45, 0)
+TPButton.BackgroundColor3 = Color3.fromRGB(30, 215, 96)
+TPButton.BorderSizePixel = 0
+TPButton.Font = Enum.Font.SourceSansBold
+TPButton.TextSize = 18
+TPButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+TPButton.Text = "TP: ON"
+TPButton.Visible = true
+TPButton.ZIndex = 99999
+TPButton.Parent = TPBtnGui
+
+local UICorner = Instance.new("UICorner")
+UICorner.CornerRadius = UDim.new(0, 8)
+UICorner.Parent = TPButton
+
+local UIStroke = Instance.new("UIStroke")
+UIStroke.Thickness = 2
+UIStroke.Color = Color3.fromRGB(255, 255, 255)
+UIStroke.Parent = TPButton
+
+TPButton.MouseButton1Click:Connect(function()
+    Config.Ragebot.TPEnabled = not Config.Ragebot.TPEnabled
+    if Config.Ragebot.TPEnabled then
+        TPButton.Text = "TP: ON"
+        TPButton.BackgroundColor3 = Color3.fromRGB(30, 215, 96)
+    else
+        TPButton.Text = "TP: OFF"
+        TPButton.BackgroundColor3 = Color3.fromRGB(225, 50, 50)
+        local myChar = LocalPlayer.Character
+        if myChar and myChar:FindFirstChild("HumanoidRootPart") then
+            myChar.HumanoidRootPart.CanCollide = true
+        end
+    end
+end)
+
+-- =================================================================
+-- UI SETUP
+-- =================================================================
+local CombatTab = Window:CreateTab("Harry Rage", 4483362458)
+local VisualsTab = Window:CreateTab("Visuals / ESP", 4483362458)
+local MovementTab = Window:CreateTab("Movement", 4483362458)
+local MiscTab = Window:CreateTab("Misc / Settings", 4483362458)
+
+CombatTab:CreateToggle({
+   Name = "Desync Anti-Hitbox (유사 무적 / 히트박스 분리)",
+   CurrentValue = Config.Ragebot.DesyncGod,
+   Callback = function(v) Config.Ragebot.DesyncGod = v end,
+})
+
+CombatTab:CreateToggle({
+   Name = "Auto Shoot (자동 연사)",
+   CurrentValue = Config.Ragebot.AutoShoot,
+   Callback = function(v) Config.Ragebot.AutoShoot = v end,
+})
+
+CombatTab:CreateToggle({
+   Name = "Auto Equip Weapon (자동 무기 장착)",
+   CurrentValue = Config.Ragebot.AutoEquip,
+   Callback = function(v) Config.Ragebot.AutoEquip = v end,
+})
+
+CombatTab:CreateToggle({
+   Name = "Anti-Aim Body Fold (상대 시점 몸 접기)",
+   CurrentValue = Config.Ragebot.BodyFold,
+   Callback = function(v) Config.Ragebot.BodyFold = v end,
+})
+
+CombatTab:CreateDropdown({
+   Name = "TP Position (순간이동 포지션)",
+   Options = {"Above", "Below", "Behind", "Orbit", "Random"},
+   CurrentOption = Config.Ragebot.TPMode,
+   Callback = function(Option)
+       local selected = type(Option) == "table" and Option[1] or Option
+       Config.Ragebot.TPMode = tostring(selected)
+   end,
+})
+
+-- =================================================================
+-- DESYNC ANTI-HITBOX LOOP (유사 무적 물리 연산)
+-- =================================================================
+RunService.Heartbeat:Connect(function()
+    local char = LocalPlayer.Character
+    if Config.Ragebot.DesyncGod and char and char:FindFirstChild("HumanoidRootPart") then
+        local hrp = char.HumanoidRootPart
+        local oldPos = hrp.CFrame
+        
+        -- 히트박스 위치를 순간적으로 고속 진동시켜 상대방 타겟팅 차단
+        hrp.CFrame = oldPos * CFrame.new(0, 0.01, 0)
+        RunService.RenderStepped:Wait()
+        hrp.CFrame = oldPos
+    end
+end)
+
+Rayfield:Notify({
+   Title = "Harry Enhancement V32.0 Ready",
+   Content = "Desync Anti-Hitbox(유사 무적) 옵션이 탑재되었습니다.",
+   Duration = 4
+})
